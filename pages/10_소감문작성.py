@@ -2,13 +2,6 @@ import streamlit as st
 from google import genai
 from google.genai import types
 
-# 페이지 기본 설정
-st.set_page_config(
-    page_title="AI 소감문 작성 도우미",
-    page_icon="✍️",
-    layout="centered"
-)
-
 # 30개 단어 데이터 (카테고리 및 뜻풀이 포함)
 WORD_DATA = {
     "배움과 깨달음": {
@@ -53,7 +46,7 @@ WORD_DATA = {
     }
 }
 
-# 드롭다운 표시용 옵션 리스트 생성 ("단어 [카테고리] - 뜻풀이")
+# 드롭다운 표시용 옵션 리스트 생성 ("단어 (카테고리) - 뜻풀이")
 options = []
 option_to_word = {}
 for category, words in WORD_DATA.items():
@@ -87,7 +80,7 @@ count = len(selected_words)
 if count < 5:
     st.caption(f"현재 **{count}개** 선택됨 (최소 **{5 - count}개** 더 선택해 주세요)")
 else:
-    st.caption(f"현재 **{count}개** 선택됨 (선택 조건 충족 ✅)")
+    st.caption(f"현재 **{count}개** 선택됨 (선택 조건 충족)")
 
 # 3. 분량 선택
 length_option = st.radio(
@@ -149,32 +142,35 @@ if st.button("✨ 소감문 생성하기", type="primary", use_container_width=T
 """
 
                     response = client.models.generate_content(
-                        model="gemini-2.5-flash",
+                        model="gemini-3.8-flash",
                         contents=prompt,
                         config=types.GenerateContentConfig(
                             temperature=0.7,
                         )
                     )
 
-                    result_text = response.text.strip()
+                    result_text = (response.text or "").strip()
 
-                    # 결과 출력 영역
-                    st.subheader("📝 완성된 소감문")
-                    
-                    # 읽기 편한 본문 박스
-                    st.info(result_text)
+                    if not result_text:
+                        st.warning("응답 텍스트가 비어 있습니다. 다시 시도해 주세요.")
+                    else:
+                        # 결과 출력 영역
+                        st.subheader("📝 완성된 소감문")
 
-                    # 글자 수 계산 및 표시
-                    char_with_space = len(result_text)
-                    char_without_space = len(result_text.replace(" ", "").replace("\n", ""))
-                    
-                    col1, col2 = st.columns(2)
-                    col1.metric("공백 포함 글자 수", f"{char_with_space}자")
-                    col2.metric("공백 제외 글자 수", f"{char_without_space}자")
+                        # 읽기 편한 본문 박스
+                        st.info(result_text)
 
-                    # 원클릭 복사 기능 제공 (우측 상단 복사 아이콘 활용)
-                    st.caption("📋 아래 박스 우측 상단의 **복사 아이콘**을 클릭하면 한 번에 복사됩니다.")
-                    st.code(result_text, language=None)
+                        # 글자 수 계산 및 표시
+                        char_with_space = len(result_text)
+                        char_without_space = len(result_text.replace(" ", "").replace("\n", ""))
+
+                        col1, col2 = st.columns(2)
+                        col1.metric("공백 포함 글자 수", f"{char_with_space}자")
+                        col2.metric("공백 제외 글자 수", f"{char_without_space}자")
+
+                        # 원클릭 복사 기능 제공 (우측 상단 복사 아이콘 활용)
+                        st.caption("📋 아래 박스 우측 상단의 **복사 아이콘**을 클릭하면 한 번에 복사됩니다.")
+                        st.code(result_text, language=None)
 
                 except Exception as e:
                     st.error(f"소감문 생성 중 오류가 발생했습니다: {e}")
