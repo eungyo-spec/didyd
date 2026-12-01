@@ -1,6 +1,8 @@
+import time
 import streamlit as st
 from google import genai
 from google.genai import types
+from google.genai.errors import APIError
 
 # 30개 단어 데이터 (카테고리 및 뜻풀이 포함)
 WORD_DATA = {
@@ -82,16 +84,13 @@ if count < 5:
 else:
     st.caption(f"현재 **{count}개** 선택됨 (선택 조건 충족)")
 
-# 3. 분량 선택
-length_option = st.radio(
-    "3. 희망하는 소감문 분량을 선택하세요 *",
-    options=[
-        "짧게 (공백 포함 약 400자 내외)",
-        "보통 (공백 포함 약 700자 내외)",
-        "길게 (공백 포함 약 1,000자 내외)"
-    ],
-    index=1,
-    horizontal=True
+# 3. 분량 선택 (100자 ~ 400자)
+target_length = st.slider(
+    "3. 희망하는 소감문 분량을 선택하세요 (공백 포함 글자 수) *",
+    min_value=100,
+    max_value=400,
+    value=250,
+    step=10
 )
 
 # 4. 간단한 소감 입력 (선택사항)
@@ -120,12 +119,8 @@ if st.button("✨ 소감문 생성하기", type="primary", use_container_width=T
                     # Gemini 클라이언트 초기화
                     client = genai.Client(api_key=st.secrets["gemini_api"])
 
-                    # 분량 가이드 매핑
-                    length_guide = {
-                        "짧게 (공백 포함 약 400자 내외)": "공백 포함 350자~450자 분량 (2~3문단)",
-                        "보통 (공백 포함 약 700자 내외)": "공백 포함 650자~750자 분량 (3~4문단)",
-                        "길게 (공백 포함 약 1,000자 내외)": "공백 포함 950자~1,100자 분량 (4~5문단)"
-                    }[length_option]
+                    min_chars = max(80, target_length - 30)
+                    max_chars = min(450, target_length + 30)
 
                     # 프롬프트 구성
                     prompt = f"""
@@ -135,19 +130,38 @@ if st.button("✨ 소감문 생성하기", type="primary", use_container_width=T
 1. 대상 교육/활동명: {education_name}
 2. 필수 포함 단어 ({len(selected_words)}개): {', '.join(selected_words)}
    - 위 단어들이 문맥 속에서 억지스럽지 않고 자연스럽게 녹아들도록 모두 사용하세요. (형용사나 동사형 단어는 문맥에 맞게 자연스러운 어미로 활용 가능)
-3. 분량: {length_guide}
+3. 분량: 공백 포함 약 {target_length}자 내외 ({min_chars}자~{max_chars}자 사이로 맞추세요. 선택한 단어가 많을 경우 간결한 문장으로 압축해 분량을 지키세요.)
 4. 문체: 단정하고 격식 있는 합쇼체(~했습니다, ~되었습니다, ~하겠습니다)를 일관되게 사용하세요.
 5. 사용자 추가 메모: {user_thoughts if user_thoughts.strip() else "없음 (교육명과 선택한 단어의 의미를 중심으로 자연스럽게 구성)"}
 6. 출력 형식: 인사말이나 부가 설명 없이 **소감문 본문만** 깔끔하게 출력하세요.
 """
 
-                    response = client.models.generate_content(
-                        model="gemini-3.8-flash",
-                        contents=prompt,
-                        config=types.GenerateContentConfig(
-                            temperature=0.7,
-                        )
-                    )
+                    models_to_try = ["gemini-3.8-flash", "gemini-2.5-flash"]
+                    response = None
+                    last_error = None
+
+                    for model_name in models_to_try:
+                        for attempt in range(3):
+                            try:
+                                response = client.models.generate_content(
+                                    model=model_name,
+                                    contents=prompt,
+                                    config=types.GenerateContentConfig(
+                                        temperature=0.7,
+                                    )
+                                )
+                                break
+                            except APIError as e:
+                                last_error = e
+                                if e.code == 503 and attempt < 2:
+                                    time.sleep(1.5 * (attempt + 1))
+                                    continue
+                                break
+                        if response is not None:
+                            break
+
+                    if response is None:
+                        raise last_error or RuntimeError("소감문 생성 응답을 받지 못했습니다.")
 
                     result_text = (response.text or "").strip()
 
